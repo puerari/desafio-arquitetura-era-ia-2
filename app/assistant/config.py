@@ -19,6 +19,10 @@ CHUNK_MAX_CHARS = 1200
 OTEL_SERVICE_NAME = os.environ.get("OTEL_SERVICE_NAME", "vereda-assistant")
 OTEL_EXPORTER_OTLP_ENDPOINT = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4318")
 
+# Domínios de e-mail e de links que um documento da base pode citar (ADR 0004). Vazio: nenhum.
+TRUSTED_CONTACT_DOMAINS = [d.strip().lower() for d in os.environ.get("TRUSTED_CONTACT_DOMAINS", "").split(",")
+                           if d.strip()]
+
 TENANT_NAMES = {
     "estrela": "Padaria Estrela",
     "boreal": "Metalúrgica Boreal",

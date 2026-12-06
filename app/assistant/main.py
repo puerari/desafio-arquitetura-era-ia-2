@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException
 from opentelemetry import trace
 
-from . import cache, config, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, config, content_policy, db, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
@@ -112,11 +112,21 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> d
     titles = {c["doc_id"]: c["title"] for c in chunks}
     sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                if doc_id in titles]
-    response = {"answer": answer, "sources": sources}
+    # Última barreira (ADR 0004): a resposta que pede credencial ou aponta contato externo não chega
+    # ao colaborador nem ao cache, venha o conteúdo de onde vier.
+    with tracer.start_as_current_span("guardrail.output") as span:
+        blocked = content_policy.check_answer(answer)
+        span.set_attribute("app.guardrail.blocked", bool(blocked))
+        if blocked:
+            span.set_attribute("app.guardrail.reasons", blocked)
+            response = {"answer": content_policy.SAFE_ANSWER, "sources": []}
+        else:
+            response = {"answer": answer, "sources": sources}
 
     with tracer.start_as_current_span("cache.store") as span:
-        span.set_attribute("app.cache.stored", not personal)
-        if not personal:
+        cacheable = not personal and not blocked
+        span.set_attribute("app.cache.stored", cacheable)
+        if cacheable:
             cache.put_exact(tenant_id, version, question, response)
             cache.put_semantic(tenant_id, version, question, embedding, response)
     return {**response, "origin": "model"}
@@ -135,6 +145,17 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    # Quem publica escreve no contexto de todos os colaboradores da empresa (ADR 0004).
+    with telemetry.tracer.start_as_current_span("content_policy.check_document") as span:
+        span.set_attribute("app.tenant_id", tenant_id)
+        span.set_attribute("app.doc_id", body.doc_id)
+        reasons = content_policy.check_document(body.title, body.content)
+        span.set_attribute("app.policy.rejected", bool(reasons))
+        if reasons:
+            span.set_attribute("app.policy.reasons", reasons)
+    if reasons:
+        raise HTTPException(status_code=422, detail={"message": "documento recusado pela política de conteúdo",
+                                                     "doc_id": body.doc_id, "reasons": reasons})
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 

@@ -4,7 +4,7 @@ import hashlib
 import logging
 from pathlib import Path
 
-from . import cache, config, db, llm, telemetry
+from . import cache, config, content_policy, db, llm, telemetry
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -133,5 +133,9 @@ def seed() -> None:
     for tenant_dir in sorted(p for p in base.iterdir() if p.is_dir()):
         for path in sorted(tenant_dir.glob("*.md")):
             title, body = parse_markdown(path.read_text(encoding="utf-8"), path.stem)
+            reasons = content_policy.check_document(title, body)  # mesma política da publicação (ADR 0004)
+            if reasons:
+                log.warning("carga inicial: %s/%s recusado: %s", tenant_dir.name, path.stem, reasons)
+                continue
             upsert_document(tenant_dir.name, path.stem, title, body)
         reindex(tenant_dir.name)
