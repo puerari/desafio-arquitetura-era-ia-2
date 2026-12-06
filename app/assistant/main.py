@@ -3,6 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
+from opentelemetry import trace
 
 from . import cache, config, db, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
@@ -66,9 +67,15 @@ def ask(body: AskRequest,
 def answer_question(tenant_id: str, employee_id: str | None, question: str) -> dict:
     """O fluxo do /ask, com um span por etapa: cache, embedding, dados do colaborador, busca e modelo."""
     tracer = telemetry.tracer
+    # Pergunta pessoal: a resposta usa os dados do próprio colaborador, vindos do hr-fake a cada vez.
+    # Ela não sai do cache nem entra nele (ADR 0001); o hr-fake é a fonte de verdade.
+    personal = bool(employee_id) and hr.is_personal(question)
+    cache_policy = "bypass:personal" if personal else "shared:tenant"
+    trace.get_current_span().set_attribute("app.cache.policy", cache_policy)
 
     with tracer.start_as_current_span("cache.exact_lookup") as span:
-        cached = cache.get_exact(question)
+        span.set_attribute("app.cache.policy", cache_policy)
+        cached = None if personal else cache.get_exact(tenant_id, question)
         span.set_attribute("app.cache.hit", cached is not None)
     if cached is not None:
         return {**cached, "origin": "exact_cache"}
@@ -76,7 +83,8 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> d
     embedding = llm.embed([question])[0]
 
     with tracer.start_as_current_span("cache.semantic_lookup") as span:
-        semantic = cache.get_semantic(embedding)
+        span.set_attribute("app.cache.policy", cache_policy)
+        semantic = None if personal else cache.get_semantic(tenant_id, embedding)
         span.set_attribute("app.cache.hit", semantic is not None)
         if semantic is not None:
             span.set_attribute("app.cache.similarity", semantic[1])
@@ -84,7 +92,7 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> d
         return {**semantic[0], "origin": "semantic_cache"}
 
     employee = None
-    if employee_id and hr.is_personal(question):
+    if personal:
         with tracer.start_as_current_span("hr.get_employee") as span:
             employee = hr.get_employee(tenant_id, employee_id)
             span.set_attribute("app.hr.found", employee is not None)
@@ -103,9 +111,11 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> d
                if doc_id in titles]
     response = {"answer": answer, "sources": sources}
 
-    with tracer.start_as_current_span("cache.store"):
-        cache.put_exact(question, response)
-        cache.put_semantic(question, embedding, response)
+    with tracer.start_as_current_span("cache.store") as span:
+        span.set_attribute("app.cache.stored", not personal)
+        if not personal:
+            cache.put_exact(tenant_id, question, response)
+            cache.put_semantic(tenant_id, question, embedding, response)
     return {**response, "origin": "model"}
 
 
