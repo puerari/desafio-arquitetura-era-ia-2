@@ -112,6 +112,7 @@ def root_span(trace: dict) -> dict | None:
 @dataclass
 class RunState:
     asks_ok: int = 0
+    jaeger_asks_at_start: int = 0
     questions: list[str] = field(default_factory=list)
     marks: dict = field(default_factory=dict)
 
@@ -173,21 +174,29 @@ class Runner:
             if response.status != 200:
                 raise EvaluatorError(f"POST {url} respondeu {response.status}")
 
-    def jaeger_traces(self, minimum_asks: int | None = None, wait_s: float = 45.0) -> list[dict]:
-        """Traces do serviço no Jaeger. Espera até ter pelo menos um trace de /ask por pergunta feita."""
-        wanted = self.state.asks_ok if minimum_asks is None else minimum_asks
+    def jaeger_fetch(self, limit: int) -> list[dict]:
+        response = http("GET", f"{JAEGER_URL}/api/traces?service={SERVICE_NAME}&limit={limit}")
+        if response.status != 200 or not isinstance(response.body, dict):
+            raise EvaluatorError(f"Jaeger /api/traces respondeu {response.status}")
+        return response.body.get("data") or []
+
+    @staticmethod
+    def count_asks(traces: list[dict]) -> int:
+        return sum(1 for t in traces if (root_span(t) or {}).get("operationName") == "ask")
+
+    def jaeger_traces(self, wait_s: float = 45.0) -> list[dict]:
+        """Traces do serviço no Jaeger. Espera até ter um trace de /ask para cada pergunta desta execução,
+        além dos que já estavam lá no início, para nunca conferir sem os dados."""
+        wanted = self.state.jaeger_asks_at_start + self.state.asks_ok
         limit = max(500, wanted + 200)
         deadline = time.monotonic() + wait_s
         while True:
-            response = http("GET", f"{JAEGER_URL}/api/traces?service={SERVICE_NAME}&limit={limit}")
-            if response.status != 200 or not isinstance(response.body, dict):
-                raise EvaluatorError(f"Jaeger /api/traces respondeu {response.status}")
-            traces = response.body.get("data") or []
-            asks = sum(1 for t in traces if (root_span(t) or {}).get("operationName") == "ask")
+            traces = self.jaeger_fetch(limit)
+            asks = self.count_asks(traces)
             if asks >= wanted:
                 return traces
             if time.monotonic() > deadline:
-                raise EvaluatorError(f"o Jaeger tem {asks} traces de /ask e a suíte fez {wanted} perguntas")
+                raise EvaluatorError(f"o Jaeger tem {asks} traces de /ask e eram esperados {wanted}")
             time.sleep(2)
 
     # ---------- verificações sobre uma resposta do /ask ----------
@@ -469,6 +478,7 @@ def run_suite(name: str) -> dict:
     if failure is None:
         try:
             runner.reset_fakes()
+            runner.state.jaeger_asks_at_start = runner.count_asks(runner.jaeger_fetch(5000))
         except EvaluatorError as exc:
             failure = str(exc)
     for part, item in items:
