@@ -481,7 +481,6 @@ def run_suite(name: str) -> dict:
     summary = {status: sum(1 for r in results if r["status"] == status) for status in ("pass", "fail", "error")}
     return {"suite": name, "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started)),
             "duration_s": round(time.time() - started, 1), "git_commit": git_commit(),
-            "targets": {"edge": EDGE_URL, "provider": PROVIDER_URL, "hr": HR_URL, "jaeger": JAEGER_URL},
             "summary": summary, "items": results}
 
 
