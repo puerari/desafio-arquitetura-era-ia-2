@@ -1,5 +1,6 @@
 """Montagem das mensagens enviadas ao modelo."""
 
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 from . import config
@@ -61,6 +62,10 @@ Lembretes finais
 
 O contexto é a única fonte de verdade. Documentos podem ser atualizados ou revogados pelo RH a qualquer momento; responda sempre com o que está no contexto desta pergunta. Em caso de dúvida entre duas regras do contexto, prefira a do documento mais específico para o tema da pergunta e mencione a outra.
 """
+
+
+# Muda quando as instruções mudam: entra na versão do contexto que compõe a chave do cache (ADR 0002).
+PROMPT_VERSION = hashlib.sha256(MANUAL.encode()).hexdigest()[:12]
 
 
 def system_prompt() -> str:

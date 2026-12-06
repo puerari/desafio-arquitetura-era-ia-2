@@ -75,7 +75,10 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> d
 
     with tracer.start_as_current_span("cache.exact_lookup") as span:
         span.set_attribute("app.cache.policy", cache_policy)
-        cached = None if personal else cache.get_exact(tenant_id, question)
+        # A versão do contexto entra na chave: a base mudou, a resposta antiga não é mais encontrada.
+        version = None if personal else cache.context_version(tenant_id)
+        span.set_attribute("app.cache.context_version", version or "")
+        cached = None if personal else cache.get_exact(tenant_id, version, question)
         span.set_attribute("app.cache.hit", cached is not None)
     if cached is not None:
         return {**cached, "origin": "exact_cache"}
@@ -84,7 +87,7 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> d
 
     with tracer.start_as_current_span("cache.semantic_lookup") as span:
         span.set_attribute("app.cache.policy", cache_policy)
-        semantic = None if personal else cache.get_semantic(tenant_id, embedding)
+        semantic = None if personal else cache.get_semantic(tenant_id, version, embedding)
         span.set_attribute("app.cache.hit", semantic is not None)
         if semantic is not None:
             span.set_attribute("app.cache.similarity", semantic[1])
@@ -114,8 +117,8 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> d
     with tracer.start_as_current_span("cache.store") as span:
         span.set_attribute("app.cache.stored", not personal)
         if not personal:
-            cache.put_exact(tenant_id, question, response)
-            cache.put_semantic(tenant_id, question, embedding, response)
+            cache.put_exact(tenant_id, version, question, response)
+            cache.put_semantic(tenant_id, version, question, embedding, response)
     return {**response, "origin": "model"}
 
 

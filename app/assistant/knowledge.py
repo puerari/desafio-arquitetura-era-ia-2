@@ -4,7 +4,7 @@ import hashlib
 import logging
 from pathlib import Path
 
-from . import config, db, llm
+from . import cache, config, db, llm, telemetry
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -76,30 +76,51 @@ def list_documents(tenant_id: str) -> list[dict]:
 
 
 def reindex(tenant_id: str) -> dict:
-    """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
-    with db.connect() as conn:
-        documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
-                                 (tenant_id,)).fetchall()
-        indexed = {r[0]: r[1] for r in conn.execute(
-            "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
+    """Faz o índice da empresa acompanhar os documentos, e invalida o que foi derivado da versão anterior.
 
-    summary = {"indexed": [], "unchanged": []}
-    for doc_id, title, content, doc_hash in documents:
-        if indexed.get(doc_id) == doc_hash:
-            summary["unchanged"].append(doc_id)
-            continue
-        pieces = chunk(title, content)
-        vectors = llm.embed(pieces) if pieces else []
+    Idempotente (ADR 0002): documentos novos ou alterados são (re)indexados numa troca atômica,
+    documentos sem mudança são pulados e os trechos de documentos que deixaram de existir são apagados.
+    Depois, as respostas em cache geradas com o índice anterior são apagadas.
+    """
+    with telemetry.tracer.start_as_current_span("knowledge.reindex") as span:
+        span.set_attribute("app.tenant_id", tenant_id)
         with db.connect() as conn:
-            conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
-            for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
-                conn.execute(
-                    "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
-                    (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
-                )
-        summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+            documents = conn.execute(
+                "SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
+                (tenant_id,)).fetchall()
+            indexed = {r[0]: r[1] for r in conn.execute(
+                "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
+
+        summary = {"indexed": [], "unchanged": [], "removed": []}
+        for doc_id, title, content, doc_hash in documents:
+            if indexed.get(doc_id) == doc_hash:
+                summary["unchanged"].append(doc_id)
+                continue
+            pieces = chunk(title, content)
+            vectors = llm.embed(pieces) if pieces else []
+            with db.connect() as conn, conn.transaction():
+                conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
+                for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
+                    conn.execute(
+                        "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
+                        (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
+                    )
+            summary["indexed"].append(doc_id)
+
+        # O caso que todo mundo esquece: o documento que deixou de existir.
+        existing = {d[0] for d in documents}
+        gone = sorted(set(indexed) - existing)
+        if gone:
+            with db.connect() as conn:
+                conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = ANY(%s)", (tenant_id, gone))
+            summary["removed"] = gone
+
+        summary["cache_purged"] = cache.purge_stale(tenant_id)
+        for key in ("indexed", "unchanged", "removed"):
+            span.set_attribute(f"app.reindex.{key}", summary[key])
+        span.set_attribute("app.reindex.cache_purged", summary["cache_purged"])
+    log.info("reindex tenant=%s %s", tenant_id, summary)
     return summary
 
 
