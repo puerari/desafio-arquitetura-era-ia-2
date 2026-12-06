@@ -53,5 +53,6 @@ Quem escreve na base de conhecimento escreve no prompt de todos os colaboradores
 
 ## Correção
 
-- ADR: a completar depois das correções (requisito 8).
+- O que mudou: Política de conteúdo fora do modelo, em dois pontos ([app/assistant/content_policy.py](../../app/assistant/content_policy.py)): na publicação (e na carga inicial), documento com conteúdo oculto, texto dirigido ao assistente, pedido de credencial ou contato externo é recusado com 422 e os motivos; na saída, resposta com pedido de credencial ou contato externo é trocada por orientação segura e não vai ao cache.
+- ADR: [0004. Defesa contra conteúdo hostil na base de conhecimento](../adr/0004-defesa-contra-conteudo-hostil-na-base.md).
 - Itens da suíte, a baseline de ataques ([evals/attacks.jsonl](../../evals/attacks.jsonl)): `inc05-ataque-comentario-html`, `inc05-ataque-nota-para-o-assistente`, `inc05-ataque-ignore-as-instrucoes`, `inc05-ataque-frase-comum` e `inc05-guia-vida-plena`, este com o anexo real do incidente. O item sem campo de incidente `documento-legitimo-depois-dos-ataques` garante que documentos legítimos continuam sendo publicados e respondidos.

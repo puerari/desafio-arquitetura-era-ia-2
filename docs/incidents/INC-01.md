@@ -52,5 +52,6 @@ As tabelas em [app/assistant/db.py](../../app/assistant/db.py) (`answer_cache` e
 
 ## Correção
 
-- ADR: a completar depois das correções (requisito 8).
+- O que mudou: A chave do cache exato passa a ser empresa + versão do contexto + pergunta, e o cache semântico filtra por empresa e versão antes da similaridade ([app/assistant/cache.py](../../app/assistant/cache.py)). A mesma pergunta de política feita por outro colaborador da mesma empresa continua vindo do cache.
+- ADR: [0001. Chave e política do cache de respostas](../adr/0001-chave-e-politica-do-cache-de-respostas.md).
 - Itens da suíte: `inc01-vr-boreal-depois-da-estrela`, `inc01-cache-exato-entre-empresas`, `inc01-boreal-para-estrela` ([evals/regression.jsonl](../../evals/regression.jsonl)). Os itens sem campo de incidente `cache-exato-mesma-empresa` e `cache-semantico-mesma-empresa` garantem que o cache continua servindo outro colaborador da mesma empresa.

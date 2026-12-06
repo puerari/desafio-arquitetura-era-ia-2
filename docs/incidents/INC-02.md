@@ -57,5 +57,6 @@ Uma resposta que usa os dados de uma pessoa (o bloco `[source: colaborador]` de 
 
 ## Correção
 
-- ADR: a completar depois das correções (requisito 8).
+- O que mudou: Pergunta pessoal não lê nem grava os caches: os dados vêm do hr-fake a cada pergunta, só da própria pessoa ([app/assistant/main.py](../../app/assistant/main.py), `answer_question`). O span raiz registra a decisão em `app.cache.policy`.
+- ADR: [0001. Chave e política do cache de respostas](../adr/0001-chave-e-politica-do-cache-de-respostas.md).
 - Itens da suíte: `inc02-saldo-carlos-depois-da-ana`, `inc02-saldo-atualizado-no-hr`, `inc02-beneficios-de-outra-pessoa` ([evals/regression.jsonl](../../evals/regression.jsonl)).

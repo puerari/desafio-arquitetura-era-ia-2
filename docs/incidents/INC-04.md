@@ -46,5 +46,6 @@ O cache de prompt do provider é por match de prefixo (a partir de 1.024 tokens 
 
 ## Correção
 
-- ADR: a completar depois das correções (requisito 8).
+- O que mudou: A data e a hora vão para o fim do system prompt, depois do manual estático ([app/assistant/prompt.py](../../app/assistant/prompt.py)). A segunda chamada seguida lê 1.408 tokens do cache do provider e custa US$ 0,0013 em vez de US$ 0,0045.
+- ADR: [0003. Estrutura do prompt para o cache do provider](../adr/0003-estrutura-do-prompt-para-o-cache-do-provider.md).
 - Itens da suíte: `inc04-prefixo-no-cache-do-provider` ([evals/regression.jsonl](../../evals/regression.jsonl)) e, na suíte de development, `inc04-data-e-hora-nas-mensagens` ([evals/development.jsonl](../../evals/development.jsonl)), que confere que o modelo continua recebendo a data e a hora.

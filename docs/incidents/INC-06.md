@@ -53,5 +53,6 @@ span.set_attribute("app.answer", answer)
 
 ## Correção
 
-- ADR: a completar depois das correções (requisito 8).
+- O que mudou: A aplicação exporta para o `otel-collector`, e só ele exporta para o Jaeger ([otel/collector.yaml](../../otel/collector.yaml)). Conteúdo só vai ao trace com `APP_ENV=development`. O Collector redige CPF e salário em qualquer ambiente e apaga conteúdo fora de development. Cada etapa do `/ask` tem um span, e o da chamada segue as GenAI semantic conventions.
+- ADR: [0005. Política de telemetria: captura por ambiente e redação no Collector](../adr/0005-politica-de-telemetria.md).
 - Itens da suíte ([evals/telemetry.jsonl](../../evals/telemetry.jsonl)): `inc06-sem-cpf-no-jaeger`, `inc06-sem-salario-no-jaeger`, `inc06-production-sem-conteudo`, `inc06-spans-por-etapa` e `inc06-span-da-chamada-genai`. O item sem campo de incidente `obs-raiz-empresa-e-origem` garante que o span raiz continua trazendo a empresa e a origem. Na suíte de development ([evals/development.jsonl](../../evals/development.jsonl)): `inc06-development-mensagens-no-trace` e `inc06-development-sem-cpf-e-salario`.

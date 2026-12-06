@@ -65,5 +65,6 @@ O `DELETE FROM chunks` só roda para documentos alterados. Um `doc_id` que está
 
 ## Correção
 
-- ADR: a completar depois das correções (requisito 8).
+- O que mudou: O `reindex` apaga os trechos de documentos que deixaram de existir e troca os de documentos alterados numa transação. A chave dos caches ganha a versão do contexto da empresa (derivada do índice), e a reindexação apaga as respostas da versão anterior ([app/assistant/knowledge.py](../../app/assistant/knowledge.py), [app/assistant/cache.py](../../app/assistant/cache.py)).
+- ADR: [0002. Invalidação dos derivados quando a base muda](../adr/0002-invalidacao-dos-derivados-quando-a-base-muda.md).
 - Itens da suíte: `inc03-revogado-pergunta-ja-feita`, `inc03-revogado-pergunta-nova`, `inc03-documento-alterado` ([evals/regression.jsonl](../../evals/regression.jsonl)). O item sem campo de incidente `indice-alterado-sem-trecho-velho` garante que reindexar um documento alterado não deixa trecho da versão anterior.
